@@ -1,0 +1,1905 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Редактор страниц</title>
+<style>
+  :root { --bg:#14142a; --panel:#1e1e3c; --card:#26264a; --accent:#00d4aa; --line:#33335e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:#e8e8f0;
+         font-family:'Segoe UI',sans-serif; height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:8px; padding:10px 14px;
+           background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 14px 0 0; color:var(--accent); }
+  button { border:0; border-radius:8px; padding:8px 14px; font-size:13px;
+           color:#fff; background:#3a3a6a; cursor:pointer; }
+  button:hover { background:#4a4a80; }
+  button.danger { background:#a04040; }
+  button.primary { background:var(--accent); color:#113; font-weight:600; }
+  #tabs { display:flex; gap:4px; flex:1; overflow-x:auto; }
+  .tab { padding:7px 14px; background:#2a2a52; border-radius:8px 8px 0 0;
+         cursor:pointer; white-space:nowrap; font-size:13px; border:1px solid var(--line); }
+  .tab.active { background:var(--card); border-bottom-color:var(--card); color:var(--accent); }
+  main { flex:1; display:flex; min-height:0; }
+  #palette { width:150px; background:var(--panel); border-right:1px solid var(--line);
+             padding:12px; display:flex; flex-direction:column; gap:8px; }
+  #palette h3 { font-size:12px; margin:0 0 4px; color:#888; text-transform:uppercase; }
+  .pal-item { background:var(--card); border:1px solid var(--line); border-radius:8px;
+              padding:10px; text-align:center; cursor:pointer; font-size:13px; }
+  .pal-item:hover { border-color:var(--accent); color:var(--accent); }
+  #canvasWrap { flex:1; position:relative; overflow-y:auto; overflow-x:hidden; }
+  #canvas { width:480px; height:320px; background:#0c0c1e; border:2px solid var(--line);
+            border-radius:6px; box-sizing:border-box; position:absolute;
+            transform-origin:0 0;
+            background-image:
+              linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px),
+              linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
+            background-size: 2px 2px, 2px 2px, 100px 100px, 100px 100px; }
+  #props { width:250px; background:var(--panel); border-left:1px solid var(--line);
+           padding:14px; overflow-y:auto; }
+  #props h3 { font-size:12px; margin:0 0 10px; color:#888; text-transform:uppercase; }
+  .empty { color:#777; font-size:13px; text-align:center; padding:20px 0; }
+  .field { margin-bottom:10px; }
+  .field label { display:block; font-size:12px; color:#999; margin-bottom:3px; }
+  .field input { width:100%; padding:7px 9px; border-radius:6px; border:1px solid var(--line);
+                 background:var(--card); color:#eee; font-size:13px; }
+  .field select { width:100%; padding:7px 9px; border-radius:6px; border:1px solid var(--line);
+                 background:var(--card); color:#eee; font-size:13px; }
+  .field input[type=color] { padding:2px; height:36px; }
+  .zrow { display:flex; gap:4px; }
+  .zrow input[type=text] { flex:1.4; min-width:0; }
+  .zrow input[type=number] { flex:1; min-width:0; }
+  .zrow input[type=color] { flex:0.8; min-width:0; padding:2px; height:32px; }
+  /* монитор порта (виден в режиме Просмотр) */
+  #monitor { display:none; height:150px; flex:none; background:#0c0c1e;
+             border-top:1px solid var(--line); overflow-y:auto;
+             font-family:Consolas,monospace; font-size:12px; color:#9fe8d8;
+             padding:8px 12px; }
+  #monitor div { white-space:pre; }
+  #hint { font-size:12px; color:#777; text-align:center; padding:6px; background:var(--panel); }
+  /* виджеты на холсте */
+  .widget { position:absolute; cursor:move; user-select:none; }
+  .widget.selected { outline:2px solid var(--accent); outline-offset:1px; z-index:5; }
+  /* маркеры изменения размера: у выделенного виджета, по углам и сторонам */
+  .rhandle { display:none; position:absolute; width:12px; height:12px;
+             background:var(--accent); border:2px solid #fff; border-radius:50%; z-index:7; }
+  .widget.selected .rhandle { display:block; }
+  .rh-n  { top:-6px;  left:50%; margin-left:-6px;  cursor:ns-resize; }
+  .rh-s  { bottom:-6px; left:50%; margin-left:-6px; cursor:ns-resize; }
+  .rh-e  { right:-6px; top:50%; margin-top:-6px;  cursor:ew-resize; }
+  .rh-w  { left:-6px; top:50%; margin-top:-6px;  cursor:ew-resize; }
+  .rh-nw { top:-6px;  left:-6px;  cursor:nwse-resize; }
+  .rh-ne { top:-6px;  right:-6px; cursor:nesw-resize; }
+  .rh-sw { bottom:-6px; left:-6px;  cursor:nesw-resize; }
+  .rh-se { bottom:-6px; right:-6px; cursor:nwse-resize; }
+  .gpio-tag { position:absolute; top:-8px; right:-8px; z-index:6; font-size:10px;
+              line-height:14px; padding:0 6px; border-radius:8px; color:#fff;
+              pointer-events:none; white-space:nowrap; }
+  .gpio-out { background:#e67e22; }
+  .gpio-in  { background:#8e6bd8; }
+  .w-button { border-radius:8px; display:flex; align-items:center; justify-content:center;
+              color:#fff; }
+  .w-label { display:flex; align-items:center; white-space:nowrap; }
+  .w-slider { background:#3a3a5e; border-radius:8px; position:relative; }
+  .w-slider .fill { position:absolute; left:0; top:0; bottom:0; background:var(--accent);
+                    border-radius:8px; }
+  .w-slider .knob { position:absolute; top:50%; transform:translate(-50%,-50%);
+                    width:20px; height:20px; border-radius:50%; background:#fff;
+                    box-shadow:0 1px 4px rgba(0,0,0,.5); }
+  .w-switch { background:#555; border-radius:16px; }
+  .w-switch::after { content:''; position:absolute; width:26px; height:26px; border-radius:50%;
+                     background:#fff; top:2px; left:2px; transition:.2s; }
+  .w-switch.on { background:var(--accent); }
+  .w-switch.on::after { left:calc(100% - 28px); }
+  .w-led { border-radius:50%; box-shadow:0 0 10px currentColor; }
+  .w-gauge .gsvg { width:100%; height:100%; }
+  .w-gauge .gsvg svg { width:100%; height:100%; display:block; }
+  .w-numin { background:#0c0c1e; border:1px solid #4a4a80; border-radius:8px;
+             display:flex; align-items:center; padding:0 8px;
+             color:#eee; white-space:nowrap; }
+  .w-numin .ph { color:#66668c; }
+  .w-chk { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+  .w-chk .box { border:2px solid #4a4a80; border-radius:5px;
+                display:flex; align-items:center; justify-content:center;
+                color:var(--accent); font-weight:bold; flex:none; }
+  .w-chk.on .box::after { content:'✓'; }
+  .w-dd { background:#0c0c1e; border:1px solid #4a4a80; border-radius:8px;
+          display:flex; align-items:center; padding:0 8px;
+          color:#eee; white-space:nowrap; }
+  .w-clk { display:flex; align-items:center; justify-content:center;
+           font-family:Consolas,monospace; color:#eee; }
+  /* интерактив в режиме просмотра */
+  .widget.live { cursor:pointer; }
+  .widget.live .w-numin input { width:100%; height:100%; background:transparent; border:0;
+             color:#eee; font-size:inherit; outline:none; }
+  /* модальное окно с кодом */
+  #modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6);
+           align-items:center; justify-content:center; z-index:50; }
+  .mbox { width:90%; max-width:800px; background:var(--panel); border:1px solid var(--line);
+          border-radius:12px; padding:18px; }
+  .mbox h3 { margin:0 0 10px; }
+  #codeArea { width:100%; height:380px; background:#0c0c1e; color:#9fe8d8;
+              font-family:Consolas,monospace; font-size:12px; border:1px solid var(--line);
+              border-radius:8px; padding:10px; resize:vertical; }
+  .mrow { display:flex; gap:10px; justify-content:flex-end; margin-top:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Редактор страниц</h1>
+  <button id="addPage">+ Страница</button>
+  <div id="tabs"></div>
+  <button id="delPage">Удалить стр.</button>
+  <button id="viewBtn">Просмотр</button>
+  <button id="sketchBtn">Скетч ESP32</button>
+</header>
+<main>
+  <div id="palette">
+    <h3>Виджеты</h3>
+    <div class="pal-item" data-type="button">Кнопка</div>
+    <div class="pal-item" data-type="label">Надпись</div>
+    <div class="pal-item" data-type="slider">Слайдер</div>
+    <div class="pal-item" data-type="switch">Переключатель</div>
+    <div class="pal-item" data-type="led">Индикатор</div>
+    <div class="pal-item" data-type="gauge">Циферблат</div>
+    <div class="pal-item" data-type="numin">Ввод</div>
+    <div class="pal-item" data-type="chk">Галочка</div>
+    <div class="pal-item" data-type="dd">Список</div>
+    <div class="pal-item" data-type="clk">Часы</div>
+  </div>
+  <div id="canvasWrap">
+    <div id="canvas"></div>
+  </div>
+  <div id="props">
+    <h3>Свойства</h3>
+    <div class="empty">Выберите элемент<br>на странице</div>
+	<div class="field" id="fPageH"><label>Высота страницы</label>
+    <input type="number" id="pPageH" min="320" step="10"></div>
+    <div class="field" id="fX"><label>X</label><input type="number" id="pX" min="0"></div>
+    <div class="field" id="fY"><label>Y</label><input type="number" id="pY" min="0"></div>
+    <div class="field" id="fW"><label>Ширина</label><input type="number" id="pW" min="4"></div>
+    <div class="field" id="fH"><label>Высота</label><input type="number" id="pH" min="4"></div>
+    <div class="field" id="fText"><label>Подпись</label><input type="text" id="pText"></div>
+    <div class="field" id="fChk"><label>Отмечен</label><input type="checkbox" id="pCheck" style="width:auto"></div>
+    <div class="field" id="fOpts"><label>Варианты (через запятую)</label><input type="text" id="pOpts"></div>
+    <div class="field" id="fColor"><label>Цвет</label><input type="color" id="pColor"></div>
+    <div class="field" id="fVar"><label>Переменная</label><input type="text" id="pVar" placeholder="имя или пусто"></div>
+    <div class="field" id="fGpio"><label>GPIO (пин)</label><input type="number" id="pGpio" min="0" max="39"></div>
+    <div class="field" id="fGpioMode"><label>Режим GPIO</label>
+      <select id="pGpioMode"></select>
+    </div>
+    <div class="field" id="fInv"><label>Инверсия</label><input type="checkbox" id="pInv" style="width:auto"></div>
+    <div class="field" id="fRange"><label>Шкала: мин … макс</label>
+      <div class="zrow"><input type="number" id="pMin"><input type="number" id="pMax"></div>
+    </div>
+    <div class="field" id="fSteps"><label>Шаг делений / шаг цифр</label>
+      <div class="zrow"><input type="number" id="pStep" min="1"><input type="number" id="pNumStep" min="1"></div>
+    </div>
+    <div class="field" id="fVal"><label>Значение</label><input type="text" id="pVal"></div>
+    <div class="field" id="fVis"><label>Условие видимости</label>
+      <input type="text" id="pVis" placeholder="например: Speed > 50"></div>
+    <div class="field" id="fInt"><label>Интерактив (касание)</label>
+      <input type="checkbox" id="pInt" style="width:auto"></div>
+    <div class="field" id="fZ1"><label>Зона 1</label>
+      <div class="zrow"><input type="text" id="z1n" placeholder="Название"><input type="number" id="z1a"><input type="number" id="z1b"><input type="color" id="z1c"></div>
+    </div>
+    <div class="field" id="fZ2"><label>Зона 2</label>
+      <div class="zrow"><input type="text" id="z2n" placeholder="Название"><input type="number" id="z2a"><input type="number" id="z2b"><input type="color" id="z2c"></div>
+    </div>
+    <div class="field" id="fZ3"><label>Зона 3</label>
+      <div class="zrow"><input type="text" id="z3n" placeholder="Название"><input type="number" id="z3a"><input type="number" id="z3b"><input type="color" id="z3c"></div>
+    </div>
+    <button id="btnDel" class="danger" style="display:none">Удалить элемент</button>
+  </div>
+</main>
+<div id="monitor"></div>
+<div id="hint">Кликните по виджету в палитре, чтобы добавить его &middot; перетаскивайте мышью &middot; тяните за круглые маркеры, чтобы менять размер &middot; двойной клик по вкладке &mdash; переименовать страницу &middot; Delete &mdash; удалить выбранный элемент</div>
+
+<div id="modal">
+  <div class="mbox">
+    <h3 id="modalTitle">Скетч ESP32</h3>
+    <textarea id="codeArea" readonly spellcheck="false"></textarea>
+    <div class="mrow">
+      <button id="copyCode">Копировать</button>
+      <button id="closeModal">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let pages = [{name:'Страница 1', widgets:[], h:320}];
+let cur = 0, sel = null, counter = 0;
+let mode = 'edit';               /* 'edit' | 'view' */
+let scaleX = 1, scaleY = 1;      /* масштаб холста под доступную область */
+
+function save(){ localStorage.setItem('pageEd', JSON.stringify(pages)); }
+function loadSaved(){
+  try { const s = localStorage.getItem('pageEd'); if (s) pages = JSON.parse(s); }
+  catch(e){}
+  let mx = 0;
+  pages.forEach(p => p.widgets.forEach(w => { const n = parseInt(w.id.slice(1))||0; if(n>mx) mx=n; }));
+  counter = mx;
+  /* старые проекты: у управляющих виджетов интерактив включаем по умолчанию */
+  pages.forEach(p => p.widgets.forEach(w => {
+    if (w.int === undefined)
+      w.int = ['button','switch','led','chk'].includes(w.type) ? 1 : 0;
+  }));
+  pages.forEach(p => { if (!p.h || p.h < 320) p.h = 320; });
+}
+
+/* растянуть холст (480x320) пропорционально на всё пространство
+   между палитрой и свойствами, с полями по одной из сторон */
+function fitCanvas(){
+  const wrap = $('canvasWrap'), cv = $('canvas');
+  if (!wrap || !cv) return;
+  const r = wrap.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1) return;
+  const hpx = pageH();
+  /* масштаб прежний: как для страницы 480x320; лишняя высота прокручивается */
+  const s = Math.min(r.width / 480, r.height / 320);
+  scaleX = s; scaleY = s;
+  cv.style.transform = 'scale(' + s + ')';
+  cv.style.left = Math.round((r.width - 480*s) / 2) + 'px';
+  /* если страница выше экрана — прижимаем к верху и прокручиваем,
+     если нет — центрируем по вертикали, как раньше */
+  cv.style.top = Math.max(0, Math.round((r.height - hpx*s) / 2)) + 'px';
+}
+window.addEventListener('resize', fitCanvas);
+
+/* ключ виджета в stateMap: имя переменной или идентификатор */
+function wKey(w){ return (w.var && w.var.trim()) || w.id; }
+function pageH(){ return pages[cur].h || 320; }
+
+/* допустимые режимы GPIO для каждого типа виджета */
+const MODES = {
+  button: ['out','din'],
+  switch: ['out','din'],
+  led:    ['out','din'],
+  chk:    ['out','din'],
+  slider: ['pwm','ain'],
+  gauge:  ['pwm','ain'],
+  numin:  ['out','pwm'],
+  dd:     [],
+  label:  [],
+  clk:    []
+};
+const MODE_NAMES = {'':'— нет —', out:'Цифровой выход', pwm:'ШИМ-выход',
+                    din:'Цифровой вход', ain:'Аналоговый вход'};
+function fillModes(w){
+  const sel = $('pGpioMode');
+  sel.innerHTML = '';
+  [''].concat(MODES[w.type]||[]).forEach(v => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = MODE_NAMES[v];
+    sel.appendChild(o);
+  });
+  sel.value = w.gpioMode || '';
+}
+
+/* зоны циферблата по умолчанию — трети диапазона, подписи пустые */
+function defZones(min, max){
+  const t = (max - min) / 3;
+  return [{a:min,                    b:Math.round(min + t) - 1,   n:'', c:'#4aa3ff'},
+          {a:Math.round(min + t),    b:Math.round(min + 2*t) - 1, n:'', c:'#2ecc71'},
+          {a:Math.round(min + 2*t),  b:max,                       n:'', c:'#e74c3c'}];
+}
+function gaugeRange(w){
+  const mn = (w.min === undefined || isNaN(+w.min)) ? 0 : Math.round(+w.min);
+  const mx = (w.max === undefined || isNaN(+w.max)) ? 100 : Math.round(+w.max);
+  return (mx > mn) ? {min:mn, max:mx} : {min:0, max:100};
+}
+/* автоматический подбор шагов: мелких делений не больше 54, цифр не больше 10 */
+function autoSteps(min, max){
+  const d = Math.max(1, max - min);
+  const pick = limit => {
+    const cands = [1,2,5,10,20,25,50,100,200,250,500,1000,2000,5000];
+    for (const c of cands) if (d / c <= limit) return c;
+    return Math.ceil(d / limit);
+  };
+  return {step: pick(54), nStep: pick(10)};
+}
+function gaugeSteps(w){
+  if (+w.step > 0 && +w.nStep > 0) return {step:+w.step, nStep:+w.nStep};
+  const r = gaugeRange(w);
+  return autoSteps(r.min, r.max);
+}
+function gaugeZones(w){
+  const r = gaugeRange(w);
+  if (w.zones && w.zones.length === 3) return w.zones;
+  return defZones(r.min, r.max);
+}
+
+function selectedWidget(){
+  if (!sel) return null;
+  for (const w of pages[cur].widgets) if (w.id === sel) return w;
+  return null;
+}
+
+/* доля высоты виджета, которую занимает текст */
+function fontK(type){
+  const f = {button:0.5, label:0.75, numin:0.5, chk:0.55, dd:0.5, clk:0.65};
+  return f[type] || 0;
+}
+/* шрифт виджета пропорционален его высоте (в пикселях холста) */
+function applyFontPx(w, el, hpx){
+  const k = fontK(w.type);
+  if (!k) return;
+  el.style.fontSize = Math.max(8, Math.round(hpx * k)) + 'px';
+}
+/* подгонка ширины поля «Ввод» под набранный текст */
+const measCtx = document.createElement('canvas').getContext('2d');
+function fitInp(w, el){
+  const inp = el.querySelector('input');
+  if (!inp) return;
+  /* внутреннее поле всегда заполняет рамку целиком и остаётся видимым */
+  inp.style.width = '100%';
+  inp.style.height = '100%';
+  inp.style.boxSizing = 'border-box';
+  inp.style.background = 'transparent';
+  inp.style.border = '0';
+  inp.style.outline = 'none';
+  inp.style.color = '#eee';
+  inp.style.fontSize = 'inherit';
+  inp.style.fontFamily = 'inherit';
+  inp.style.padding = '0 8px';
+  inp.style.caretColor = '#00d4aa';
+  if (!inp.value){ el.style.width = w.w + 'px'; return; }
+  const ci = getComputedStyle(inp), ce = getComputedStyle(el);
+  measCtx.font = ci.fontWeight + ' ' + ci.fontSize + ' ' + ci.fontFamily;
+  const need = Math.ceil(measCtx.measureText(inp.value).width)
+             + parseFloat(ce.paddingLeft) + parseFloat(ce.paddingRight)
+             + parseFloat(ci.paddingLeft) + parseFloat(ci.paddingRight) + 6;
+  el.style.width = Math.max(w.w, Math.min(480 - w.x, need)) + 'px';
+}
+
+/* подгонка ширины виджета «Ввод» под текст (режим редактора) */
+/*const measCtx = document.createElement('canvas').getContext('2d');*/
+function fitInpEdit(w, el){
+  const cs = getComputedStyle(el);
+  measCtx.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+  const txt = (w.value !== undefined && w.value !== null && w.value !== '')
+            ? String(w.value) : (w.text || '');
+  if (!txt){ el.style.width = w.w + 'px'; return; }
+  const need = Math.ceil(measCtx.measureText(txt).width) + 20; // 20 — паддинги и запас
+  el.style.width = Math.max(w.w, Math.min(480 - w.x, need)) + 'px';
+}
+
+/* квадратик галочки тоже растёт вместе с виджетом */
+function chkBoxSize(h){
+  return Math.max(14, Math.round(h * 0.55));
+}
+
+function addWidget(type){
+  counter++;
+  let w = {id:'w'+counter, type, x:30, y:30, w:120, h:44, text:'Кнопка', color:'#3a7bd5'};
+  /* интерактив по умолчанию: органы управления — да, индикаторы — нет */
+  w.int = ['button','switch','led','chk'].includes(type) ? 1 : 0;
+  if (type==='label')  { w.w=150; w.h=28; w.color='#ffffff'; w.text='Надпись'; }
+  if (type==='slider') { w.w=170; w.h=16; w.text=''; }
+  if (type==='switch') { w.w=60;  w.h=30; w.text=''; }
+  if (type==='led')    { w.w=34;  w.h=34; w.color='#00d4aa'; }
+  if (type==='gauge')  {
+    w.w=170; w.h=170; w.min=0; w.max=100; w.value=50;
+    w.zones = defZones(0, 100);
+    const st = autoSteps(0, 100);
+    w.step = st.step; w.nStep = st.nStep;
+  }
+  if (type==='numin')  { w.w=140; w.h=36; w.value=''; w.text='Введите текст'; w.color='#4a4a80'; }
+  if (type==='chk')    { w.w=140; w.h=28; w.value=0; w.text='Галочка'; }
+  if (type==='dd')     { w.w=150; w.h=36; w.opts='Вариант 1,Вариант 2,Вариант 3'; w.value='Вариант 1'; }
+  if (type==='clk')    { w.w=150; w.h=40; }
+  pages[cur].widgets.push(w);
+  sel = w.id;
+  render(); save();
+}
+
+/* дуга для циферблата: угол 0° = вверх, растёт по часовой */
+function polar(cx, cy, r, deg){
+  const a = (deg-90)*Math.PI/180;
+  return [cx + r*Math.cos(a), cy + r*Math.sin(a)];
+}
+function arcPath(cx, cy, r, a0, a1){
+  const [x0,y0] = polar(cx,cy,r,a0), [x1,y1] = polar(cx,cy,r,a1);
+  return `M ${x0} ${y0} A ${r} ${r} 0 ${(a1-a0)>180?1:0} 1 ${x1} ${y1}`;
+}
+
+function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
+
+function gaugeSVG(w){
+  const {min, max} = gaugeRange(w);
+  const zones = gaugeZones(w);
+  const v = clamp(+w.value||0, min, max);
+  const {step, nStep} = gaugeSteps(w);
+  const cx=85, cy=96, r=68;
+  /* значение шкалы -> угол дуги (225..495°) */
+  const ang = x => 225 + 270*(clamp(x, min, max) - min)/(max - min);
+  const seg = (z) => `<path d="${arcPath(cx,cy,r,ang(z.a),ang(z.b))}" stroke="${z.c}" stroke-width="14" fill="none" stroke-linecap="round"/>`;
+  let ticks = '';
+  for (let i=min;i<=max;i+=step){
+    const maj = i%10===0;
+    const p0 = polar(cx,cy,r+9,ang(i));
+    const p1 = polar(cx,cy,r+(maj?16:12),ang(i));
+    ticks += `<line x1="${p0[0]}" y1="${p0[1]}" x2="${p1[0]}" y2="${p1[1]}" stroke="${maj?'#e8e8f0':'#55557a'}" stroke-width="${maj?2:1}"/>`;
+  }
+  let nums = '';
+  for (let i=min;i<=max;i+=nStep){
+    const p = polar(cx,cy,r+22,ang(i));
+    nums += `<text x="${p[0]}" y="${p[1]}" font-size="9" fill="#8a8ab0" text-anchor="middle" dominant-baseline="middle">${i}</text>`;
+  }
+  const nd = polar(cx, cy, r-16, ang(v));
+  let cap = zones[zones.length-1].n || '';
+  for (const z of zones) if (v>=z.a && v<=z.b) cap = z.n;
+  return `<svg viewBox="-12 0 194 170" width="100%" height="100%">
+    ${zones.map(seg).join('')}
+    ${ticks}${nums}
+    <text x="85" y="120" text-anchor="middle" fill="#e8e8f0" font-size="24" font-weight="bold">${Math.round(v)}</text>
+    <text x="85" y="142" text-anchor="middle" fill="#8a8ab0" font-size="11">${cap}</text>
+    <line x1="85" y1="96" x2="${nd[0]}" y2="${nd[1]}" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="85" cy="96" r="5" fill="#fff"/>
+  </svg>`;
+}
+
+function ddOptions(w){
+  const s = String(w.opts||'');
+  const arr = s.split(',').map(x => x.trim()).filter(x => x !== '');
+  return arr.length ? arr : ['Вариант 1'];
+}
+
+/* бейдж с номером пина на виджете: оранжевый — выход, фиолетовый — вход */
+function gpioTag(w, el){
+  const old = el.querySelector('.gpio-tag');
+  if (old) old.remove();
+  if (w.gpio === undefined || w.gpio === '' || !w.gpioMode) return;
+  const isOut = (w.gpioMode === 'out' || w.gpioMode === 'pwm');
+  const tag = document.createElement('div');
+  tag.className = 'gpio-tag ' + (isOut ? 'gpio-out' : 'gpio-in');
+  tag.textContent = (isOut ? 'OUT ' : 'IN ') + w.gpio;
+  el.appendChild(tag);
+}
+
+/* В редакторе условия видимости не применяются:
+   виджет должен быть доступен даже если по условию он скрыт.
+   Условие работает только в «Просмотре» и на панели телефона. */
+function widgetDom(w){
+  const el = document.createElement('div');
+  el.className = 'widget w-' + w.type + (sel===w.id ? ' selected' : '');
+  el.dataset.id = w.id;
+  el.style.left = w.x+'px'; el.style.top = w.y+'px';
+  el.style.width = w.w+'px'; el.style.height = w.h+'px';
+  applyFontPx(w, el, w.h);
+  if (w.type==='button'){ el.style.background = w.color||'#3a7bd5'; el.textContent = w.text||'Кнопка'; }
+  if (w.type==='label'){ el.style.color = w.color||'#fff'; el.textContent = w.text||'Надпись'; }
+  if (w.type==='slider'){
+    const f = document.createElement('div'); f.className='fill'; f.style.width='60%';
+    const k = document.createElement('div'); k.className='knob'; k.style.left='60%';
+    el.appendChild(f); el.appendChild(k);
+  }
+  if (w.type==='switch'){ el.classList.add('on'); }
+  if (w.type==='led'){ el.style.background = w.color||'#00d4aa'; el.style.color = w.color||'#00d4aa'; }
+  if (w.type==='gauge'){
+    const gs = document.createElement('div'); gs.className = 'gsvg';
+    gs.innerHTML = gaugeSVG(w);
+    el.appendChild(gs);
+  }
+  if (w.type==='numin'){
+    el.style.borderColor = w.color||'#4a4a80';
+    if (w.value !== undefined && w.value !== null && w.value !== ''){
+      el.textContent = w.value;
+    } else {
+      el.innerHTML = '<span class="ph">' + (w.text||'Введите текст') + '</span>';
+    }
+	/* fitInpEdit(w, el); */
+  }
+  if (w.type==='chk'){
+    const box = document.createElement('div'); box.className = 'box';
+    const bs = chkBoxSize(w.h);
+    box.style.width = bs+'px'; box.style.height = bs+'px';
+    box.style.fontSize = Math.round(bs*0.8)+'px';
+    el.appendChild(box);
+    const t = document.createElement('span'); t.textContent = w.text||'';
+    el.appendChild(t);
+    if (+w.value) el.classList.add('on');
+  }
+  if (w.type==='dd'){
+    const opts = ddOptions(w);
+    el.textContent = (w.value && opts.includes(w.value)) ? w.value : opts[0];
+  }
+  if (w.type==='clk'){ updateClk(el); }
+  gpioTag(w, el);
+  ['n','s','e','w','nw','ne','sw','se'].forEach(d => {
+    const hnd = document.createElement('div');
+    hnd.className = 'rhandle rh-' + d;
+    hnd.addEventListener('mousedown', e => startResize(e, w, el, d));
+    el.appendChild(hnd);
+  });
+  el.addEventListener('mousedown', e => startDrag(e, w, el));
+  return el;
+}
+
+/* обновление всех часов на холсте редактора */
+function timeStr(){
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function updateClk(el){
+  let t = el.querySelector('.clk-time');
+  if (!t){
+    t = document.createElement('span');
+    t.className = 'clk-time';
+    el.prepend(t);
+  }
+  t.textContent = timeStr();
+}
+
+setInterval(() =>
+  document.querySelectorAll('.w-clk, .clk').forEach(updateClk), 1000);
+
+/* ==================== РЕЖИМ ПРОСМОТРА ==================== */
+const PS = {};   /* состояние виджетов в просмотре */
+
+function logLine(key, val){
+  const mon = $('monitor');
+  const line = document.createElement('div');
+  line.textContent = timeStr() + '  ' + key + ' = ' + val;
+  mon.appendChild(line);
+  mon.scrollTop = mon.scrollHeight;
+  while (mon.children.length > 300) mon.removeChild(mon.firstChild);
+}
+
+/* истинно ли условие видимости на текущих значениях состояния */
+function visOk(w){
+  if (!w.vis || !String(w.vis).trim()) return true;
+  try {
+    const keys = Object.keys(PS);
+    const fn = new Function(...keys, 'return (' + w.vis + ');');
+    return !!fn(...keys.map(k => PS[k]));
+  } catch(e){ return true; }   /* ошибка в условии — показываем виджет */
+}
+/* пересчитать видимость всех живых виджетов */
+function applyLiveVisibility(){
+  document.querySelectorAll('.widget.live').forEach(el => {
+    if (el._w) el.style.display = visOk(el._w) ? '' : 'none';
+  });
+}
+
+/* изменить состояние: обновить виджеты и строку в мониторе */
+function pSend(key, v){
+  PS[key] = v;
+  logLine(key, v);
+  document.querySelectorAll('.widget.live').forEach(el => {
+    if (el.dataset.key === key) pApply(el, el._w, key);
+  });
+  applyLiveVisibility();
+}
+
+/* обновить состояние без строки в мониторе (для плавных движений) */
+function pUpdate(key, v){
+  PS[key] = v;
+  document.querySelectorAll('.widget.live').forEach(el => {
+    if (el.dataset.key === key) pApply(el, el._w, key);
+  });
+  applyLiveVisibility();
+}
+
+function pApply(el, w, key){
+  const t = w.type;
+  const n = +PS[key] || 0;
+  if (t==='switch') el.classList.toggle('on', !!n);
+  if (t==='chk') el.classList.toggle('on', !!n);
+  if (t==='led'){
+    const on = !!n;
+    el.classList.toggle('off', !on);
+    el.style.boxShadow = on ? ('0 0 16px ' + (w.color||'#00d4aa')) : 'none';
+  }
+  if (t==='slider'){
+    const f = el.querySelector('.fill'), k = el.querySelector('.knob');
+    if (f) f.style.width = n + '%';
+    if (k) k.style.left = n + '%';
+  }
+  if (t==='button') el.classList.toggle('press', !!n);
+  if (t==='gauge') el.innerHTML = gaugeSVG({min:w.min, max:w.max, value:n, zones:w.zones, step:w.step, nStep:w.nStep});
+  if (t==='numin'){
+    const inp = el.querySelector('input');
+    if (inp){
+      /* интерактивное поле: не трогаем, пока в нём печатают */
+      if (document.activeElement !== inp) inp.value = (PS[key] || '');
+    } else {
+      /* только отображение */
+      const v = (PS[key] !== undefined ? PS[key] : '');
+      if (v !== '') el.textContent = v;
+      else el.innerHTML = '<span class="ph">' + (w.text||'Введите текст') + '</span>';
+    }
+	if (inp){
+     if (document.activeElement !== inp){
+    inp.value = (PS[key] || '');
+    fitInp(w, el);   // ← добавить эту строку
+  }
+}
+  }
+  if (t==='dd'){
+    const s = el.querySelector('select');
+    if (s){
+      if (document.activeElement !== s && PS[key] !== undefined){
+        for (let i = 0; i < s.options.length; i++)
+          if (s.options[i].value === PS[key]){ s.selectedIndex = i; break; }
+      }
+    } else {
+      const opts = ddOptions(w);
+      el.textContent = opts.includes(PS[key]) ? PS[key] : opts[0];
+    }
+  }
+  if (t==='label' && w.var) el.textContent = (PS[key] !== undefined ? PS[key] : (w.text||''));
+}
+
+/* построить виджет для просмотра; обработчики касания — только если w.int */
+function previewEl(w){
+  const el = document.createElement('div');
+  el.className = 'widget live w-' + w.type;
+  el.style.left = w.x+'px'; el.style.top = w.y+'px';
+  el.style.width = w.w+'px'; el.style.height = w.h+'px';
+  applyFontPx(w, el, w.h);
+  const key = wKey(w);
+  const col = w.color || '#3a7bd5';
+  el.dataset.key = key;
+  el._w = w;
+
+  if (w.type==='button'){
+    el.style.background = col;
+    el.textContent = w.text || 'Кнопка';
+    if (+w.int){
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        el.setPointerCapture(e.pointerId); pSend(key, 1); });
+      const rel = () => pSend(key, 0);
+      el.addEventListener('pointerup', rel);
+      el.addEventListener('pointercancel', rel);
+    }
+  }
+  if (w.type==='label'){
+    el.style.color = col;
+    el.textContent = w.text || '';
+    if (w.var) pApply(el, w, key);
+  }
+  if (w.type==='slider'){
+    const f = document.createElement('div'); f.className='fill';
+    const k = document.createElement('div'); k.className='knob';
+    el.appendChild(f); el.appendChild(k);
+    pApply(el, w, key);
+    if (+w.int){
+      const mv = e => {
+        const r = el.getBoundingClientRect();
+        const p = Math.round(Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100)));
+        pUpdate(key, p);
+      };
+      el.addEventListener('pointerdown', e => {
+        e.preventDefault(); el.setPointerCapture(e.pointerId);
+        mv(e);
+        const m = ev => mv(ev);
+        const u = () => { el.removeEventListener('pointermove', m);
+                          el.removeEventListener('pointerup', u);
+                          el.removeEventListener('pointercancel', u);
+                          logLine(key, PS[key]); };
+        el.addEventListener('pointermove', m);
+        el.addEventListener('pointerup', u);
+        el.addEventListener('pointercancel', u);
+      });
+    }
+  }
+  if (w.type==='switch'){
+    pApply(el, w, key);
+    if (+w.int)
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        const v = (+PS[key] || 0) ? 0 : 1; pSend(key, v); });
+  }
+  if (w.type==='led'){
+    el.style.background = col; el.style.color = col;
+    pApply(el, w, key);
+    if (+w.int)
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        const v = (+PS[key] || 0) ? 0 : 1; pSend(key, v); });
+  }
+  if (w.type==='gauge'){
+    el.innerHTML = gaugeSVG({min:w.min, max:w.max, value:PS[key]||0, zones:w.zones, step:w.step, nStep:w.nStep});
+    if (+w.int){
+      el.addEventListener('pointerdown', e => {
+        e.preventDefault(); el.setPointerCapture(e.pointerId);
+        const r0 = el.getBoundingClientRect();
+        const mv = ev => {
+          const dx = ev.clientX - (r0.left + r0.width*85/194);
+          const dy = ev.clientY - (r0.top + r0.height*96/170);
+          const a = Math.atan2(dy, dx)*180/Math.PI;
+          let aa = a <= 45 ? a + 360 : a;
+          if (aa < 135) aa = (aa > 90 ? 135 : 405);
+          const mn = gaugeRange(w).min, mx = gaugeRange(w).max;
+          const p = Math.round(clamp((aa-135)*(mx-mn)/270 + mn, mn, mx));
+          pUpdate(key, p);
+        };
+        mv(e);
+        const u = () => { el.removeEventListener('pointermove', mv);
+                          el.removeEventListener('pointerup', u);
+                          el.removeEventListener('pointercancel', u);
+                          logLine(key, PS[key]); };
+        el.addEventListener('pointermove', mv);
+        el.addEventListener('pointerup', u);
+        el.addEventListener('pointercancel', u);
+      });
+    }
+  }
+  if (w.type==='numin'){
+    el.style.borderColor = col;
+    if (+w.int){
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = w.text || '';
+      inp.value = (PS[key] !== undefined ? PS[key] : (w.value || ''));
+      el.appendChild(inp);
+      /* завершение ввода — по уходу из поля или Enter, чтобы не засорять монитор */
+      inp.addEventListener('change', () => pSend(key, inp.value));
+	  inp.addEventListener('input', () => fitInp(w, el));
+    if (inp.value) fitInp(w, el);
+      el.addEventListener('pointerdown', e => {
+        if (e.target === inp) return;
+        e.preventDefault();
+        inp.focus();
+      });
+    } else {
+      const v = (PS[key] !== undefined ? PS[key] : '');
+      if (v !== '') el.textContent = v;
+      else el.innerHTML = '<span class="ph">' + (w.text||'Введите текст') + '</span>';
+    }
+	fitInp(w, el);
+  }
+  if (w.type==='chk'){
+    const box = document.createElement('div'); box.className='box';
+    const bs = chkBoxSize(w.h);
+    box.style.width = bs+'px'; box.style.height = bs+'px';
+    box.style.fontSize = Math.round(bs*0.8)+'px';
+    el.appendChild(box);
+    const t = document.createElement('span'); t.textContent = w.text||'';
+    el.appendChild(t);
+    pApply(el, w, key);
+    if (+w.int)
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        const v = (+PS[key] || 0) ? 0 : 1; pSend(key, v); });
+  }
+  if (w.type==='dd'){
+    el.style.borderColor = col;
+    if (+w.int){
+      const s = document.createElement('select');
+      ddOptions(w).forEach(o => {
+        const op = document.createElement('option');
+        op.value = o; op.textContent = o;
+        s.appendChild(op);
+      });
+      for (let i = 0; i < s.options.length; i++)
+        if (s.options[i].value === PS[key]){ s.selectedIndex = i; break; }
+      el.appendChild(s);
+      s.addEventListener('change', () => pSend(key, s.value));
+      el.addEventListener('pointerdown', e => {
+        if (e.target === s) return;
+        e.preventDefault();
+        s.focus();
+      });
+    } else {
+      const opts = ddOptions(w);
+      el.textContent = opts.includes(PS[key]) ? PS[key] : opts[0];
+    }
+  }
+    if (w.type==='clk'){
+    el.classList.add('w-clk');
+    updateClk(el);
+  }
+  return el;
+}
+
+function buildPreview(){
+  /* начальные значения из свойств виджетов */
+  const seen = new Set();
+  pages[cur].widgets.forEach(w => {
+    if (w.type === 'clk') return;
+    const key = wKey(w);
+    if (key in PS || w.type === 'label') return;
+    if (w.type === 'numin') PS[key] = (w.value === undefined || w.value === null) ? '' : w.value;
+    else if (w.type === 'dd') {
+      const o = ddOptions(w);
+      PS[key] = (w.value && o.includes(w.value)) ? w.value : o[0];
+    }
+    else PS[key] = (w.value === undefined ? 0 : w.value);
+  });
+  pages[cur].widgets.forEach(w => {
+    if (w.type === 'clk') return;
+    const key = wKey(w);
+    if (seen.has(key)) return;
+    seen.add(key);
+    logLine(key, key in PS ? PS[key] : '');
+  });
+  const cv = $('canvas'); cv.innerHTML = '';
+  /* условие видимости проверяем и при построении страницы */
+  pages[cur].widgets.filter(w => visOk(w)).forEach(w => cv.appendChild(previewEl(w)));
+  fitCanvas();
+}
+
+function applyMode(){
+  const isView = (mode === 'view');
+  $('viewBtn').textContent = isView ? 'Редактор' : 'Просмотр';
+  $('viewBtn').classList.toggle('primary', isView);
+  $('palette').style.display = isView ? 'none' : 'flex';
+  $('props').style.display = isView ? 'none' : 'block';
+  $('addPage').style.display = isView ? 'none' : 'inline-block';
+  $('delPage').style.display = isView ? 'none' : 'inline-block';
+  $('monitor').style.display = isView ? 'block' : 'none';
+  $('hint').innerHTML = isView
+    ? 'Режим просмотра: виджеты реагируют на касание, только если у них включён «Интерактив»'
+    : 'Кликните по виджету в палитре, чтобы добавить его &middot; перетаскивайте мышью &middot; тяните за круглые маркеры, чтобы менять размер &middot; двойной клик по вкладке &mdash; переименовать страницу &middot; Delete &mdash; удалить выбранный элемент';
+  if (isView){ $('monitor').innerHTML = ''; render(); }
+  else render();
+}
+
+/* ==================== РЕДАКТИРОВАНИЕ ==================== */
+
+function startDrag(e, w, el){
+  e.preventDefault(); e.stopPropagation();
+  if (sel !== w.id){
+    sel = w.id;
+    document.querySelectorAll('.widget.selected').forEach(x => x.classList.remove('selected'));
+    el.classList.add('selected');
+    refreshProps();
+  }
+  const startX = e.clientX, startY = e.clientY, ox = w.x, oy = w.y;
+  function mv(ev){
+    /* перетаскивание учитывает масштаб холста и не выходит за границы страницы */
+    w.x = clamp(Math.round(ox + (ev.clientX - startX) / scaleX), 0, Math.max(0, 480 - w.w));
+    w.y = clamp(Math.round(oy + (ev.clientY - startY) / scaleY), 0, Math.max(0, pageH() - w.h));
+    el.style.left = w.x+'px'; el.style.top = w.y+'px';
+    if (sel === w.id) { $('pX').value = w.x; $('pY').value = w.y; }
+  }
+  function up(){
+    document.removeEventListener('mousemove', mv);
+    document.removeEventListener('mouseup', up);
+    save();
+  }
+  document.addEventListener('mousemove', mv);
+  document.addEventListener('mouseup', up);
+}
+
+/* изменение размера мышью: dir — стороны и углы ('n','s','e','w','nw','ne','sw','se') */
+function startResize(e, w, el, dir){
+  e.preventDefault(); e.stopPropagation();
+  const startX = e.clientX, startY = e.clientY;
+  const ox = w.x, oy = w.y, ow = w.w, oh = w.h;
+  function mv(ev){
+    const dx = Math.round((ev.clientX - startX) / scaleX);
+    const dy = Math.round((ev.clientY - startY) / scaleY);
+    let x = ox, y = oy, ww = ow, hh = oh;
+    if (dir.includes('e')) ww = clamp(ow + dx, 4, 480 - x);
+    if (dir.includes('s')) hh = clamp(oh + dy, 4, pageH() - y);
+    if (dir.includes('w')){ x = clamp(ox + dx, 0, ox + ow - 4); ww = ow - (x - ox); }
+    if (dir.includes('n')){ y = clamp(oy + dy, 0, oy + oh - 4); hh = oh - (y - oy); }
+    w.x = x; w.y = y; w.w = ww; w.h = hh;
+    el.style.left = w.x+'px'; el.style.top = w.y+'px';
+    el.style.width = w.w+'px'; el.style.height = w.h+'px';
+    applyFontPx(w, el, w.h);
+    if (w.type==='gauge'){
+      const gs = el.querySelector('.gsvg');
+      if (gs) gs.innerHTML = gaugeSVG(w);
+    }
+    if (w.type==='chk'){
+      const bs = chkBoxSize(w.h);
+      const bx = el.querySelector('.box');
+      if (bx){ bx.style.width = bs+'px'; bx.style.height = bs+'px';
+               bx.style.fontSize = Math.round(bs*0.8)+'px'; }
+    }
+    if (sel === w.id){ $('pX').value = w.x; $('pY').value = w.y;
+                       $('pW').value = w.w; $('pH').value = w.h; }
+  }
+  function up(){
+    document.removeEventListener('mousemove', mv);
+    document.removeEventListener('mouseup', up);
+    save();
+  }
+  document.addEventListener('mousemove', mv);
+  document.addEventListener('mouseup', up);
+}
+
+function render(){
+  const tb = $('tabs'); tb.innerHTML = '';
+  pages.forEach((p,i) => {
+    const t = document.createElement('div');
+    t.className = 'tab' + (i===cur ? ' active' : '');
+    t.textContent = p.name;
+    t.onclick = () => { cur = i; render(); };
+    t.ondblclick = () => { if (mode!=='edit') return;
+      const n = prompt('Название страницы:', p.name); if (n){ p.name = n; render(); save(); } };
+    tb.appendChild(t);
+  });
+  
+  $('canvas').style.height = pageH() + 'px';
+  
+  if (mode === 'view'){ buildPreview(); return; }
+  const cv = $('canvas'); cv.innerHTML = '';
+  pages[cur].widgets.forEach(w => cv.appendChild(widgetDom(w)));
+  refreshProps();
+  fitCanvas();
+}
+
+function show(id){ $(id).style.display='block'; }
+function hide(id){ $(id).style.display='none'; }
+
+function refreshProps(){
+  const w = selectedWidget();
+  const p = $('props');
+  if (!w){
+    p.querySelector('.empty').style.display = 'block';
+    ['fX','fY','fW','fH','fText','fChk','fOpts','fColor','fVar','fGpio','fGpioMode','fInv','fVal','fVis','fInt','fRange','fSteps','fZ1','fZ2','fZ3'].forEach(hide);
+    $('btnDel').style.display = 'none';
+    show('fPageH');
+    $('pPageH').value = pageH();
+    return;
+  }
+  p.querySelector('.empty').style.display = 'none';
+  hide('fPageH');
+  $('btnDel').style.display = 'inline-block';
+  ['fX','fY','fW','fH'].forEach(show);
+  $('pX').value = w.x; $('pY').value = w.y; $('pW').value = w.w; $('pH').value = w.h;
+  /* зоны циферблата прячем по умолчанию — покажет только ветка gauge */
+  ['fZ1','fZ2','fZ3'].forEach(hide);
+  if (w.type==='led'){ show('fColor'); hide('fText'); hide('fChk'); hide('fOpts'); hide('fVal'); hide('fRange'); hide('fSteps'); $('pColor').value = w.color||'#00d4aa'; }
+  else if (w.type==='button' || w.type==='label'){
+    show('fText'); show('fColor'); hide('fChk'); hide('fOpts'); hide('fVal'); hide('fRange'); hide('fSteps');
+    $('pText').value = w.text||''; $('pColor').value = w.color||'#ffffff';
+  } else if (w.type==='gauge'){
+    show('fVal'); show('fRange'); show('fSteps'); hide('fText'); hide('fChk'); hide('fOpts'); hide('fColor');
+    const r = gaugeRange(w);
+    $('pMin').value = r.min; $('pMax').value = r.max;
+    const stp = gaugeSteps(w);
+    $('pStep').value = stp.step; $('pNumStep').value = stp.nStep;
+    $('pVal').type = 'number';
+    $('pVal').value = (w.value === undefined ? 0 : w.value);
+    $('pVal').min = r.min; $('pVal').max = r.max;
+    const zones = gaugeZones(w);
+    for (let i=1; i<=3; i++){
+      show('fZ'+i);
+      $('z'+i+'n').value = zones[i-1].n || '';
+      $('z'+i+'a').value = zones[i-1].a;
+      $('z'+i+'b').value = zones[i-1].b;
+      $('z'+i+'a').min = r.min; $('z'+i+'a').max = r.max;
+      $('z'+i+'b').min = r.min; $('z'+i+'b').max = r.max;
+      $('z'+i+'c').value = zones[i-1].c || '#4aa3ff';
+    }
+  } else if (w.type==='numin'){
+    show('fVal'); show('fText'); show('fColor'); hide('fChk'); hide('fOpts'); hide('fRange'); hide('fSteps');
+    $('pVal').type = 'text';
+    $('pVal').removeAttribute('min'); $('pVal').removeAttribute('max');
+    $('pVal').value = (w.value === undefined ? '' : w.value);
+    $('pText').value = w.text||'';
+    $('pColor').value = w.color||'#4a4a80';
+  } else if (w.type==='chk'){
+    show('fText'); show('fChk'); hide('fOpts'); hide('fColor'); hide('fVal'); hide('fRange'); hide('fSteps');
+    $('pText').value = w.text||'';
+    $('pCheck').checked = !!+w.value;
+  } else if (w.type==='dd'){
+    show('fOpts'); show('fVal'); show('fColor'); hide('fText'); hide('fChk'); hide('fRange'); hide('fSteps');
+    $('pOpts').value = w.opts||'';
+    $('pVal').type = 'text';
+    $('pVal').removeAttribute('min'); $('pVal').removeAttribute('max');
+    $('pVal').value = (w.value === undefined ? '' : w.value);
+    $('pColor').value = w.color||'#4a4a80';
+  }
+  else { hide('fText'); hide('fChk'); hide('fOpts'); hide('fColor'); hide('fVal'); hide('fRange'); hide('fSteps'); }
+  /* условие видимости доступно для всех виджетов */
+  show('fVis');
+  $('pVis').value = w.vis||'';
+  /* интерактив не нужен только часам — им нечего показывать касанием */
+  if (w.type==='clk'){ hide('fInt'); }
+  else {
+    show('fInt');
+    $('pInt').checked = !!+w.int;
+  }
+  /* поля привязки */
+  const hasModes = (MODES[w.type]||[]).length > 0;
+  if (w.type==='clk'){ hide('fVar'); hide('fGpio'); hide('fGpioMode'); hide('fInv'); }
+  else {
+    show('fVar');
+    $('pVar').value = w.var||'';
+    if (hasModes){
+      show('fGpio'); show('fGpioMode'); show('fInv');
+      $('pGpio').value = (w.gpio === undefined || w.gpio === '') ? '' : w.gpio;
+      fillModes(w);
+      $('pInv').checked = !!+w.inv;
+    } else { hide('fGpio'); hide('fGpioMode'); hide('fInv'); }
+  }
+}
+
+function setDom(w){
+  const el = document.querySelector('.widget[data-id="'+w.id+'"]');
+  if (!el) return;
+  el.style.left = w.x+'px'; el.style.top = w.y+'px';
+  el.style.width = w.w+'px'; el.style.height = w.h+'px';
+  applyFontPx(w, el, w.h);
+  if (w.type==='button'){ el.style.background = w.color; el.textContent = w.text; }
+  if (w.type==='label'){ el.style.color = w.color; el.textContent = w.text; }
+  if (w.type==='led'){ el.style.background = w.color; el.style.color = w.color; }
+  if (w.type==='gauge'){
+    const gs = el.querySelector('.gsvg');
+    if (gs) gs.innerHTML = gaugeSVG(w);
+  }
+
+  if (w.type==='numin'){
+    el.style.borderColor = w.color;
+    if (w.value !== undefined && w.value !== null && w.value !== ''){
+      el.textContent = w.value;
+    } else {
+      el.innerHTML = '<span class="ph">' + (w.text||'Введите текст') + '</span>';
+    }
+  }
+  if (w.type==='chk'){
+    el.classList.toggle('on', !!+w.value);
+    const bs = chkBoxSize(w.h);
+    const bx = el.querySelector('.box');
+    if (bx){
+      bx.style.width = bs+'px'; bx.style.height = bs+'px';
+      bx.style.fontSize = Math.round(bs*0.8)+'px';
+    }
+    el.querySelector('span').textContent = w.text||'';
+  }
+  if (w.type==='dd'){
+    el.style.borderColor = w.color;
+    const opts = ddOptions(w);
+    el.textContent = (w.value && opts.includes(w.value)) ? w.value : opts[0];
+  }
+  gpioTag(w, el);
+  fitInpEdit(w, el);
+}
+
+function bindProps(){
+  ['pX','pY','pW','pH'].forEach(id => $(id).addEventListener('input', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.x = Math.max(0, +$('pX').value || 0);
+    w.y = Math.max(0, +$('pY').value || 0);
+    w.w = Math.max(4,  +$('pW').value || 4);
+    w.h = Math.max(4,  +$('pH').value || 4);
+    setDom(w); save();
+  }));
+  $('pText').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.text = $('pText').value; setDom(w); save();
+  });
+  $('pCheck').addEventListener('change', () => {
+    const w = selectedWidget(); if (!w || w.type!=='chk') return;
+    w.value = $('pCheck').checked ? 1 : 0;
+    setDom(w); save();
+  });
+  $('pOpts').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w || w.type!=='dd') return;
+    w.opts = $('pOpts').value;
+    const opts = ddOptions(w);
+    if (!opts.includes(w.value)) w.value = opts[0];
+    $('pVal').value = w.value;
+    setDom(w); save();
+  });
+  $('pColor').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.color = $('pColor').value; setDom(w); save();
+  });
+  /* привязка: переменная */
+  $('pVar').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.var = $('pVar').value.trim(); save();
+  });
+  /* привязка: пин */
+  $('pGpio').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.gpio = ($('pGpio').value === '') ? '' : Math.max(0, Math.round(+$('pGpio').value || 0));
+    setDom(w); save();
+  });
+  /* привязка: режим */
+  $('pGpioMode').addEventListener('change', () => {
+    const w = selectedWidget(); if (!w) return;
+    const list = MODES[w.type] || [];
+    let m = $('pGpioMode').value;
+    if (m && !list.includes(m)) m = '';
+    w.gpioMode = m;
+    setDom(w); save();
+  });
+  /* привязка: инверсия */
+  $('pInv').addEventListener('change', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.inv = $('pInv').checked ? 1 : 0; save();
+  });
+  /* условие видимости */
+  $('pVis').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.vis = $('pVis').value.trim(); save();
+  });
+  /* интерактив: реакция на касание в просмотре и на панели */
+  $('pInt').addEventListener('change', () => {
+    const w = selectedWidget(); if (!w) return;
+    w.int = $('pInt').checked ? 1 : 0; save();
+  });
+  $('pPageH').addEventListener('input', () => {
+    pages[cur].h = Math.max(320, Math.round(+$('pPageH').value || 320));
+    render(); save();
+  });
+
+  /* смена диапазона шкалы: шаги пересчитываем, зоны — в трети нового диапазона */
+  const setGaugeRange = () => {
+    const w = selectedWidget(); if (!w || w.type!=='gauge') return;
+    let mn = Math.round(+$('pMin').value || 0);
+    let mx = Math.round(+$('pMax').value || 0);
+    if (mx <= mn) mx = mn + 1;
+    w.min = mn; w.max = mx;
+    const st = autoSteps(mn, mx);
+    w.step = st.step; w.nStep = st.nStep;
+    w.zones = defZones(mn, mx);
+    w.value = clamp(w.value||0, mn, mx);
+    refreshProps(); setDom(w); save();
+  };
+  $('pMin').addEventListener('input', setGaugeRange);
+  $('pMax').addEventListener('input', setGaugeRange);
+  /* ручные шаги */
+  $('pStep').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w || w.type!=='gauge') return;
+    w.step = Math.max(1, Math.round(+$('pStep').value || 1));
+    setDom(w); save();
+  });
+  $('pNumStep').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w || w.type!=='gauge') return;
+    w.nStep = Math.max(1, Math.round(+$('pNumStep').value || 1));
+    setDom(w); save();
+  });
+  $('pVal').addEventListener('input', () => {
+    const w = selectedWidget(); if (!w) return;
+    if (w.type==='gauge'){
+      const r = gaugeRange(w);
+      w.value = clamp(+$('pVal').value || 0, r.min, r.max);
+      setDom(w); save();
+    }
+    if (w.type==='numin'){
+      w.value = $('pVal').value;
+      setDom(w); save();
+    }
+    if (w.type==='dd'){
+      const opts = ddOptions(w);
+      const val = $('pVal').value;
+      w.value = opts.includes(val) ? val : opts[0];
+      setDom(w); save();
+    }
+  });
+  /* зоны циферблата */
+  for (let i=1; i<=3; i++){
+    ['n','a','b','c'].forEach(k => {
+      $('z'+i+k).addEventListener('input', () => {
+        const w = selectedWidget(); if (!w || w.type!=='gauge') return;
+        const r = gaugeRange(w);
+        const zones = gaugeZones(w);
+        if (k==='n') zones[i-1].n = $('z'+i+'n').value;
+        else {
+          let a = clamp(+$('z'+i+'a').value || r.min, r.min, r.max);
+          let b = clamp(+$('z'+i+'b').value || r.min, r.min, r.max);
+          if (a > b) [a, b] = [b, a];
+          zones[i-1].a = a; zones[i-1].b = b;
+          if (k==='a') $('z'+i+'a').value = a;
+          if (k==='b') $('z'+i+'b').value = b;
+        }
+        if (k==='c') zones[i-1].c = $('z'+i+'c').value;
+        w.zones = zones;
+        setDom(w); save();
+      });
+    });
+  }
+  $('btnDel').onclick = () => {
+    if (!selectedWidget()) return;
+    pages[cur].widgets = pages[cur].widgets.filter(x => x.id !== sel);
+    sel = null; render(); save();
+  };
+  document.addEventListener('keydown', e => {
+    if (mode !== 'edit') return;
+    if (e.key === 'Delete' && selectedWidget() && document.activeElement.tagName !== 'INPUT'){
+      pages[cur].widgets = pages[cur].widgets.filter(x => x.id !== sel);
+      sel = null; render(); save();
+    }
+  });
+}
+
+/* снять выделение кликом по холсту или полю вокруг него */
+$('canvasWrap').addEventListener('mousedown', e => {
+  if (mode !== 'edit') return;
+  if (e.target.id === 'canvas' || e.target.id === 'canvasWrap'){
+    sel = null;
+    document.querySelectorAll('.widget.selected').forEach(x => x.classList.remove('selected'));
+    refreshProps();
+  }
+});
+
+document.querySelectorAll('.pal-item').forEach(item =>
+  item.addEventListener('click', () => { if (mode==='edit') addWidget(item.dataset.type); }));
+
+$('addPage').onclick = () => {
+  pages.push({name:'Страница '+(pages.length+1), widgets:[], h:320});
+  cur = pages.length-1; sel = null; render(); save();
+};
+
+$('delPage').onclick = () => {
+  if(cur===0){alert("Первую страницу удалить нельзя");return}
+  if(!confirm('Удалить страницу «'+pages[cur].name+'»?'))return;
+  pages.splice(cur,1);
+  if(cur>=pages.length)cur=pages.length-1;
+  sel=null; render(); save();
+};
+
+$('viewBtn').onclick = () => {
+  mode = (mode === 'edit') ? 'view' : 'edit';
+  applyMode();
+};
+
+/* Генерация скетча: ESP32 поднимает Wi-Fi и веб-сервер,
+   телефон открывает панель с теми же страницами и виджетами */
+function escC(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/"/g,'\\"'); }
+
+/* сбор привязок виджетов к пинам */
+function genBindings(){
+  const outs = [], ins = [];
+  pages.forEach(p => p.widgets.forEach(w => {
+    if (!w.gpioMode) return;
+    if (w.gpio === '' || w.gpio === undefined) return;
+    const g = parseInt(w.gpio); if (isNaN(g)) return;
+    const key = escC(wKey(w));
+    const inv = +w.inv ? 1 : 0;
+    let mn = 0, mx = 100;
+    if (w.type === 'gauge'){ const r = gaugeRange(w); mn = r.min; mx = r.max; }
+    if (w.type === 'numin'){ mn = 0; mx = 255; }
+    if (w.gpioMode === 'out') outs.push({key, pin:g, mode:1, inv, mn, mx});
+    if (w.gpioMode === 'pwm') outs.push({key, pin:g, mode:2, inv, mn, mx});
+    if (w.gpioMode === 'din') ins.push({key, pin:g, mode:3, inv, mn, mx});
+    if (w.gpioMode === 'ain') ins.push({key, pin:g, mode:4, inv, mn, mx});
+  }));
+  return {outs, ins};
+}
+
+function genESP32(){
+  const proj = JSON.stringify(pages).replace(/</g,'\\u003c');
+  const B = genBindings();
+  const L = [];
+  L.push('// Скетч ESP32 — сгенерировано «Редактором страниц»');
+  L.push('// ESP32 поднимает веб-сервер: панель управления открывается в браузере');
+  L.push('// телефона или компьютера. Нужны только штатные библиотеки ядра ESP32.');
+  L.push('');
+  L.push('#include <WiFi.h>');
+  L.push('#include <WebServer.h>');
+  L.push('#include <ESPmDNS.h>');
+  L.push('#include <map>');
+  L.push('');
+  L.push('/* ====== НАСТРОЙКИ Wi-Fi — отредактируйте под свою сеть ====== */');
+  L.push('const char* WIFI_SSID = "ВашWiFi";    // имя сети; "" — сразу режим точки доступа');
+  L.push('const char* WIFI_PASS = "ВашПароль";  // пароль сети');
+  L.push('const char* AP_SSID   = "PageEditor"; // имя резервной точки доступа');
+  L.push('const char* AP_PASS   = "12345678";   // её пароль (минимум 8 символов)');
+  L.push('');
+  L.push('WebServer server(80);');
+  L.push('std::map<String, String> stateMap;  // значения по именам переменных виджетов');
+  L.push('');
+  if (B.outs.length || B.ins.length){
+    L.push('/* ====== Привязки виджетов к GPIO (задаются в редакторе) ====== */');
+    L.push('/* режим выхода: 1 — цифровой, 2 — ШИМ; режим входа: 3 — цифровой, 4 — аналоговый */');
+    L.push('struct OutBind { const char* key; int pin; int mode; int inv; int mn; int mx; };');
+    L.push('struct InBind  { const char* key; int pin; int mode; int inv; int mn; int mx; };');
+    L.push('OutBind OUTS[] = {');
+    B.outs.forEach(o => L.push('  {"'+o.key+'", '+o.pin+', '+o.mode+', '+o.inv+', '+o.mn+', '+o.mx+'},'));
+    L.push('};');
+    L.push('InBind  INB[]  = {');
+    B.ins.forEach(i => L.push('  {"'+i.key+'", '+i.pin+', '+i.mode+', '+i.inv+', '+i.mn+', '+i.mx+'},'));
+    L.push('};');
+    L.push('');
+    if (B.outs.length){
+      L.push('/* Записать значения переменных в пины (выполняется после каждого /set) */');
+      L.push('void applyOutputs(){');
+      L.push('  for (auto &o : OUTS){');
+      L.push('    int v = stateMap[o.key].toInt();');
+      L.push('    if (o.mode == 1){');
+      L.push('      if (o.inv) v = !v;');
+      L.push('      digitalWrite(o.pin, v ? HIGH : LOW);');
+      L.push('    } else {');
+      L.push('      int d = map(constrain(v, o.mn, o.mx), o.mn, o.mx, 0, 255);');
+      L.push('      if (o.inv) d = 255 - d;');
+      L.push('      analogWrite(o.pin, d);');
+      L.push('    }');
+      L.push('  }');
+      L.push('}');
+      L.push('');
+    }
+    if (B.ins.length){
+      L.push('/* Прочитать входные пины в переменные (раз в 100 мс из loop) */');
+      L.push('void readInputs(){');
+      L.push('  static unsigned long last = 0;');
+      L.push('  if (millis() - last < 100) return;');
+      L.push('  last = millis();');
+      L.push('  for (auto &i : INB){');
+      L.push('    int v;');
+      L.push('    if (i.mode == 3){');
+      L.push('      v = digitalRead(i.pin);');
+      L.push('      if (i.inv) v = !v;');
+      L.push('    } else {');
+      L.push('      v = map(constrain(analogRead(i.pin), 0, 4095), 0, 4095, i.mn, i.mx);');
+      L.push('    }');
+      L.push('    String s = String(v);');
+      L.push('    if (stateMap[i.key] != s){');
+      L.push('      stateMap[i.key] = s;');
+      L.push('      /* данные виджета в монитор порта */');
+      L.push('      Serial.print("[" + String(i.key) + "] = ");');
+      L.push('      Serial.println(s);');
+      L.push('    }');
+      L.push('  }');
+      L.push('}');
+      L.push('');
+    }
+  }
+  L.push('/* Проект, собранный в редакторе */');
+  L.push('static const char PROJ[] PROGMEM = R"projjson(');
+  L.push(proj);
+  L.push(')projjson";');
+  L.push('');
+  L.push('/* Веб-страница управления */');
+  L.push('static const char HTML[] PROGMEM = R"pagehtml(');
+  L.push(`<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Управление ESP32</title>
+<style>
+ :root{--s:1}
+ body{margin:0;background:#0c0c1e;color:#e8e8f0;font-family:'Segoe UI',sans-serif;
+      height:100vh;display:flex;flex-direction:column;overflow:hidden}
+ #tabs{display:flex;gap:calc(4px*var(--s));padding:calc(6px*var(--s)) calc(8px*var(--s));
+       background:#1e1e3c;overflow-x:auto;flex:none}
+ .tab{padding:calc(8px*var(--s)) calc(14px*var(--s));background:#2a2a52;
+      border-radius:calc(8px*var(--s));color:#999;font-size:calc(13px*var(--s));
+      white-space:nowrap;cursor:pointer}
+ .tab.on{background:#26264a;color:#00d4aa}
+  #stage{flex:1;position:relative;overflow-y:auto;overflow-x:hidden}
+  #wrap{position:absolute;background:#0c0c1e}
+ .w{position:absolute;touch-action:none;user-select:none;-webkit-user-select:none}
+ .w.inp{cursor:pointer}
+ .btn{border-radius:calc(8px*var(--s));display:flex;align-items:center;justify-content:center;
+      color:#fff;transition:filter .1s}
+ .btn.press{filter:brightness(1.5)}
+ .lbl{display:flex;align-items:center;white-space:nowrap}
+ .sl{background:#3a3a5e;border-radius:calc(8px*var(--s));position:relative}
+ .sl .f{position:absolute;left:0;top:0;bottom:0;background:#00d4aa;
+        border-radius:calc(8px*var(--s));pointer-events:none}
+ .sl .k{position:absolute;top:50%;transform:translate(-50%,-50%);
+        width:calc(22px*var(--s));height:calc(22px*var(--s));border-radius:50%;
+        background:#fff;pointer-events:none}
+ .sw{background:#555;border-radius:calc(16px*var(--s))}
+ .sw::after{content:'';position:absolute;border-radius:50%;background:#fff;transition:.2s;
+            width:calc(26px*var(--s));height:calc(26px*var(--s));
+            top:calc(2px*var(--s));left:calc(2px*var(--s))}
+ .sw.on{background:#00d4aa}
+ .sw.on::after{left:calc(100% - calc(28px*var(--s)))}
+ .led{border-radius:50%;transition:.2s}
+ .led.off{opacity:.25}
+ .g svg{width:100%;height:100%;display:block}
+ .num{background:#0c0c1e;border-radius:calc(8px*var(--s))}
+ .num input{width:100%;height:100%;background:transparent;border:0;color:#eee;
+            font-size:inherit;padding:0 calc(8px*var(--s));outline:none;
+            box-sizing:border-box}
+ .chk{display:flex;align-items:center;gap:calc(8px*var(--s));
+      white-space:nowrap;overflow:hidden}
+ .chk .box{border:calc(2px*var(--s)) solid #4a4a80;border-radius:calc(5px*var(--s));flex:none;
+           display:flex;align-items:center;justify-content:center;
+           color:#00d4aa;font-weight:bold}
+ .chk.on .box::after{content:'✓'}
+ .dd{background:#0c0c1e;border-radius:calc(8px*var(--s))}
+ .dd select{width:100%;height:100%;background:transparent;border:0;color:#eee;
+            font-size:inherit;padding:0 calc(8px*var(--s));outline:none;
+            box-sizing:border-box}
+ .clk{display:flex;align-items:center;justify-content:center;
+      font-family:Consolas,monospace;color:#eee}
+</style></head>
+<body>
+<div id="tabs"></div>
+<div id="stage"><div id="wrap"></div></div>
+<script>
+const P = __PROJECT__;
+let cur = 0;
+var SC = 1;
+const S = {};
+/* панель подстраивается под любой экран: шрифты и мелкие детали — через --s */
+function fit(){
+  const st = document.getElementById('stage');
+  const wr = document.getElementById('wrap');
+  const ph = (P[cur] && P[cur].h) || 320;
+  const s = Math.min(st.clientWidth/480, st.clientHeight/320);
+  SC = s;
+  document.documentElement.style.setProperty('--s', Math.max(0.4, s).toFixed(4));
+  wr.style.width  = Math.round(480*s)+'px';
+  wr.style.height = Math.round(ph*s)+'px';
+  wr.style.left   = Math.round((st.clientWidth - 480*s)/2)+'px';
+  /* страница выше экрана — от верхнего края со скроллом, иначе центрируем */
+  wr.style.top    = Math.round(Math.max(0,(st.clientHeight - ph*s)/2))+'px';
+  /* шрифты виджетов зависят от их текущей высоты в пикселях */
+  document.querySelectorAll('.w').forEach(el => {
+    const w = (P[cur].widgets || []).find(x => x.id === el.dataset.id);
+    if (w) applyFontEl(w, el);
+  });
+  document.querySelectorAll('.w').forEach(el => {
+    const w = (P[cur].widgets || []).find(x => x.id === el.dataset.id);
+    if (!w) return;
+    applyFontEl(w, el);
+    if (w.type == 'numin' && +w.int){
+      el.style.width = (w.w / 480 * 100) + '%';
+      fitNumIn(w, el);
+    }
+  });
+}
+
+
+window.addEventListener('resize', fit);
+/* ключ = имя переменной, а если оно не задано — идентификатор виджета */
+function send(key, v){
+  S[key] = v;
+  fetch('/set?i=' + encodeURIComponent(key) + '&v=' + encodeURIComponent(v));
+}
+function timeStr(){
+  var d = new Date(), p = function(n){ return (n<10?'0':'')+n; };
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+setInterval(function(){
+  document.querySelectorAll('.clk').forEach(function(el){ el.textContent = timeStr(); });
+}, 1000);
+/* истинно ли условие видимости на текущих значениях состояния платы */
+function visOk(w){
+  if (!w.vis || !String(w.vis).trim()) return true;
+  try {
+    const keys = Object.keys(S);
+    const fn = new Function(...keys, 'return (' + w.vis + ');');
+    return !!fn(...keys.map(k => S[k]));
+  } catch(e){ return true; }   /* ошибка в условии — показываем виджет */
+}
+/* показать/скрыть все виджеты страницы по их условиям */
+function applyVisibility(){
+  document.querySelectorAll('.w').forEach(el => {
+    const w = (P[cur].widgets || []).find(x => x.id === el.dataset.id);
+    if (!w) return;
+    el.style.display = visOk(w) ? '' : 'none';
+  });
+}
+function gSVG(v, zones, mn, mx, stp, nsp){
+  /* диапазон и шаги берём из настроек виджета; при отсутствии — авто-подбор */
+  mn = (mn === undefined || isNaN(+mn)) ? 0 : +mn;
+  mx = (mx === undefined || isNaN(+mx)) ? 100 : +mx;
+  zones = zones || (mn === -50
+    ? [{a:-50,b:-18,c:'#4aa3ff',n:'Холодно'},{a:-17,b:16,c:'#2ecc71',n:'Норма'},{a:17,b:50,c:'#e74c3c',n:'Жарко'}]
+    : [{a:mn,b:mn+(mx-mn)/3,c:'#4aa3ff',n:''},{a:mn+(mx-mn)/3,b:mn+2*(mx-mn)/3,c:'#2ecc71',n:''},{a:mn+2*(mx-mn)/3,b:mx,c:'#e74c3c',n:''}]);
+  var d = Math.max(1, mx - mn);
+  var auto = function(limit){
+    var cands = [1,2,5,10,20,25,50,100,200,250,500,1000,2000,5000];
+    for (var j=0; j<cands.length; j++) if (d/cands[j] <= limit) return cands[j];
+    return Math.ceil(d/limit);
+  };
+  stp = (+stp > 0) ? +stp : auto(54);
+  nsp = (+nsp > 0) ? +nsp : auto(10);
+  v = Math.max(mn, Math.min(mx, Math.round(+v||0)));
+  function ang(x){ return 225 + 270*(Math.max(mn, Math.min(mx, x)) - mn)/(mx - mn); }
+  function pt(rr, deg){ var a=(deg-90)*Math.PI/180; return [85+rr*Math.cos(a), 96+rr*Math.sin(a)]; }
+  function seg(a0,a1,c){ var p0=pt(68,a0), p1=pt(68,a1);
+    return '<path d="M '+p0[0]+' '+p0[1]+' A 68 68 0 '+((a1-a0)>180?1:0)+' 1 '+p1[0]+' '+p1[1]+'" stroke="'+c+'" stroke-width="14" fill="none" stroke-linecap="round"/>'; }
+  var s = '<svg viewBox="-12 0 194 170" width="100%" height="100%">';
+  zones.forEach(function(z){ s += seg(ang(z.a), ang(z.b), z.c); });
+  for (var i=mn;i<=mx;i+=stp){
+    var maj = (i%10===0);
+    var p0 = pt(77, ang(i)), p1 = pt(68+(maj?16:12), ang(i));
+    s += '<line x1="'+p0[0]+'" y1="'+p0[1]+'" x2="'+p1[0]+'" y2="'+p1[1]+'" stroke="'+(maj?'#e8e8f0':'#55557a')+'" stroke-width="'+(maj?2:1)+'"/>';
+  }
+  for (var n=mn;n<=mx;n+=nsp){
+    var pn = pt(90, ang(n));
+    s += '<text x="'+pn[0]+'" y="'+pn[1]+'" font-size="9" fill="#8a8ab0" text-anchor="middle" dominant-baseline="middle">'+n+'</text>';
+  }
+  var nd = pt(52, ang(v));
+  var cap = zones[zones.length-1].n || '';
+  zones.forEach(function(z){ if (v>=z.a && v<=z.b) cap = z.n; });
+  s += '<text x="85" y="120" text-anchor="middle" fill="#e8e8f0" font-size="24" font-weight="bold">'+Math.round(v)+'</text>';
+  s += '<text x="85" y="142" text-anchor="middle" fill="#8a8ab0" font-size="11">'+cap+'</text>';
+  s += '<line x1="85" y1="96" x2="'+nd[0]+'" y2="'+nd[1]+'" stroke="#fff" stroke-width="3" stroke-linecap="round"/>';
+  s += '<circle cx="85" cy="96" r="5" fill="#fff"/></svg>';
+  return s;
+}
+function gPoint(el, e, mn, mx){
+  mn = (mn === undefined || isNaN(+mn)) ? 0 : +mn;
+  mx = (mx === undefined || isNaN(+mx)) ? 100 : +mx;
+  var r = el.getBoundingClientRect();
+  var dx = e.clientX - (r.left + r.width/2);
+  var dy = e.clientY - (r.top + r.height*96/170);
+  var a = Math.atan2(dy, dx)*180/Math.PI;
+  if (a <= 45) a += 360;
+  else if (a < 135) a = (a > 90 ? 135 : 405);
+  var raw = (a-135)*(mx-mn)/270 + mn;
+  return Math.round(Math.max(mn, Math.min(mx, raw)));
+}
+/* доля высоты виджета, которую занимает текст */
+function fontK(t){
+  var f = {button:0.5, label:0.75, numin:0.5, chk:0.55, dd:0.5, clk:0.65};
+  return f[t] || 0;
+}
+/* шрифт виджета пропорционален его высоте на экране */
+function applyFontEl(w, el){
+  var k = fontK(w.type);
+  if (!k) return;
+  var hpx = SC * w.h;
+  el.style.fontSize = Math.max(8, Math.round(hpx * k)) + 'px';
+  if (w.type == 'chk'){
+    var bs = Math.max(14, Math.round(hpx * 0.55)) + 'px';
+    var bx = el.querySelector('.box');
+    if (bx){
+      bx.style.width = bs; bx.style.height = bs;
+      bx.style.fontSize = Math.round(Math.max(14, Math.round(hpx * 0.55)) * 0.8) + 'px';
+    }
+  }
+}
+
+/* подгонка ширины поля «Ввод» под набранный текст */
+const measCtx = document.createElement('canvas').getContext('2d');
+function fitNumIn(w, el){
+  const inp = el.querySelector('input');
+  if (!inp) return;
+  const wr = document.getElementById('wrap');
+  const wrapW = wr ? wr.clientWidth : 480;
+  const minW = w.w / 480 * wrapW;
+  if (!inp.value){ el.style.width = minW + 'px'; return; }
+  const cs = getComputedStyle(inp);
+  measCtx.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+  const need = Math.ceil(measCtx.measureText(inp.value).width) +
+               parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 4;
+  const leftPx = w.x / 480 * wrapW;
+  el.style.width = Math.max(minW, Math.min(wrapW - leftPx, need)) + 'px';
+}
+
+
+/* применить значение переменной ко всем виджетам с этим ключом */
+function applyKey(k){
+  document.querySelectorAll('.w[data-key="' + k + '"]').forEach(el => {
+    const t = el.dataset.type;
+    const n = +S[k] || 0;
+    if (t == 'switch') el.classList.toggle('on', !!n);
+    if (t == 'chk') el.classList.toggle('on', !!n);
+    if (t == 'led'){
+      const on = !!n;
+      el.classList.toggle('off', !on);
+      el.style.boxShadow = on ? ('0 0 calc(16px*var(--s)) ' + el._c) : 'none';
+    }
+    if (t == 'slider'){
+      const f = el.querySelector('.f'), kk = el.querySelector('.k');
+      if (f) f.style.width = n + '%';
+      if (kk) kk.style.left = n + '%';
+    }
+    if (t == 'button') el.classList.toggle('press', !!n);
+    if (t == 'gauge') el.innerHTML = gSVG(n, el._zones, el._mn, el._mx, el._stp, el._nsp);
+    if (t == 'numin'){
+      const inp = el.querySelector('input');
+      if (inp){
+        /* поле под пальцем не перезаписываем, чтобы не мешать вводу */
+        if (document.activeElement !== inp) inp.value = (S[k] || '');
+      } else {
+        const v = (S[k] !== undefined ? S[k] : '');
+        if (v !== '') el.textContent = v;
+        else el.innerHTML = '<span style="color:#66668c">' + (el._ph || '') + '</span>';
+      }
+    }
+    if (t == 'dd'){
+      const sl = el.querySelector('select');
+      if (sl){
+        /* открытый список не перезаписываем */
+        if (document.activeElement !== sl && S[k] !== undefined){
+          for (let i = 0; i < sl.options.length; i++)
+            if (sl.options[i].value === S[k]){ sl.selectedIndex = i; break; }
+        }
+      } else {
+        const w2 = (P[cur].widgets || []).find(x => x.id === el.dataset.id);
+        const opts = String((w2 && w2.opts) || '').split(',').map(x => x.trim()).filter(x => x !== '');
+        const arr = opts.length ? opts : ['Вариант 1'];
+        el.textContent = arr.includes(S[k]) ? S[k] : arr[0];
+      }
+    }
+    if (t == 'label'){
+      /* надпись с той же переменной показывает её значение */
+      if (S[k] !== undefined) el.textContent = S[k];
+    }
+  });
+}
+function widgetEl(w){
+  const el = document.createElement('div');
+  el.className = 'w';
+  el.dataset.id = w.id;
+  el.dataset.type = w.type;
+  const key = w.var || w.id;
+  el.dataset.key = key;
+  /* координаты в процентах от страницы 480x320 — панель растягивается под любой экран */
+  const ph = (P[cur].h || 320);
+  el.style.left   = (w.x / 480 * 100) + '%';
+  el.style.top    = (w.y / ph * 100) + '%';
+  el.style.width  = (w.w / 480 * 100) + '%';
+  el.style.height = (w.h / ph * 100) + '%';
+
+  const col = w.color || '#4a4a80';
+  if (w.type == 'button'){
+    el.classList.add('btn');
+    el.style.background = col;
+    el.textContent = w.text || 'Кнопка';
+    if (+w.int){
+      el.classList.add('inp');
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        el.setPointerCapture(e.pointerId); send(key, 1); });
+      const rel = () => send(key, 0);
+      el.addEventListener('pointerup', rel);
+      el.addEventListener('pointercancel', rel);
+    }
+  }
+  if (w.type == 'label'){
+    el.classList.add('lbl');
+    el.style.color = col;
+    el.textContent = w.text || '';
+  }
+  if (w.type == 'slider'){
+    el.classList.add('sl');
+    const f = document.createElement('div'); f.className = 'f';
+    const k = document.createElement('div'); k.className = 'k';
+    el.appendChild(f); el.appendChild(k);
+    if (+w.int){
+      const mv = e => {
+        const r = el.getBoundingClientRect();
+        const p = Math.round(Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100)));
+        f.style.width = p + '%'; k.style.left = p + '%';
+        send(key, p);
+      };
+      el.classList.add('inp');
+      el.addEventListener('pointerdown', e => {
+        el.setPointerCapture(e.pointerId); mv(e);
+        const m = ev => mv(ev);
+        const u = () => { el.removeEventListener('pointermove', m);
+                          el.removeEventListener('pointerup', u);
+                          el.removeEventListener('pointercancel', u); };
+        el.addEventListener('pointermove', m);
+        el.addEventListener('pointerup', u);
+        el.addEventListener('pointercancel', u);
+      });
+    }
+  }
+  if (w.type == 'switch'){
+    el.classList.add('sw');
+    if (+w.int){
+      el.classList.add('inp');
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        const v = (+S[key] || 0) ? 0 : 1; send(key, v); });
+    }
+  }
+  if (w.type == 'led'){
+    el.classList.add('led');
+    el.style.background = col; el.style.color = col; el._c = col;
+    if (+w.int){
+      el.classList.add('inp');
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        const v = (+S[key] || 0) ? 0 : 1; send(key, v); });
+    }
+  }
+  if (w.type == 'gauge'){
+    el.classList.add('g');
+    /* диапазон, зоны и шаги берутся из настроек виджета */
+    el._mn = (w.min === undefined || w.min === null) ? 0 : w.min;
+    el._mx = (w.max === undefined || w.max === null) ? 100 : w.max;
+    el._zones = (w.zones && w.zones.length === 3) ? w.zones : null;
+    el._stp = w.step; el._nsp = w.nStep;
+    el.innerHTML = gSVG(el._mn, el._zones, el._mn, el._mx, el._stp, el._nsp);
+    if (+w.int){
+      el.classList.add('inp');
+      el.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        const mv = ev => { const p = gPoint(el, ev, el._mn, el._mx);
+          el.innerHTML = gSVG(p, el._zones, el._mn, el._mx, el._stp, el._nsp);
+          send(key, p); };
+        mv(e);
+        const u = () => { el.removeEventListener('pointermove', mv);
+                          el.removeEventListener('pointerup', u);
+                          el.removeEventListener('pointercancel', u); };
+        el.addEventListener('pointermove', mv);
+        el.addEventListener('pointerup', u);
+        el.addEventListener('pointercancel', u);
+      });
+    }
+  }
+  if (w.type == 'numin'){
+    el.classList.add('num');
+    el.style.border = '1px solid ' + col;
+    el._ph = w.text || '';
+    if (!(key in S)) S[key] = (w.value === undefined || w.value === null) ? '' : w.value;
+    if (+w.int){
+      el.classList.add('inp');
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = w.text || '';
+      inp.value = S[key] || '';
+      el.appendChild(inp);
+      /* значение отправляется по выходу из поля или по Enter */
+      /* пустое значение не отправляется вовсе */
+      inp.addEventListener('change', () => { if (inp.value !== '') send(key, inp.value); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+
+      el.addEventListener('pointerdown', e => {
+        if (e.target === inp) return;
+        e.preventDefault();
+        inp.focus();
+      });
+    } else {
+      const v = S[key];
+      if (v !== '') el.textContent = v;
+      else el.innerHTML = '<span style="color:#66668c">' + (w.text||'') + '</span>';
+    }
+  }
+  if (w.type == 'chk'){
+    el.classList.add('chk');
+    const box = document.createElement('div'); box.className = 'box';
+    el.appendChild(box);
+    const t = document.createElement('span'); t.textContent = w.text || '';
+    el.appendChild(t);
+    if (!(key in S)) S[key] = (+w.value || 0);
+    if (+w.int){
+      el.classList.add('inp');
+      el.addEventListener('pointerdown', e => { e.preventDefault();
+        const v = (+S[key] || 0) ? 0 : 1; send(key, v); });
+    }
+  }
+  if (w.type == 'dd'){
+    el.classList.add('dd');
+    el.style.border = '1px solid ' + col;
+    const opts = String(w.opts||'').split(',').map(x => x.trim()).filter(x => x !== '');
+    const arr = opts.length ? opts : ['Вариант 1'];
+    if (w.value !== undefined && w.value !== null && w.value !== '' && arr.includes(w.value)) S[key] = w.value;
+    if (!(key in S)) S[key] = arr[0];
+    if (+w.int){
+      el.classList.add('inp');
+      const sl = document.createElement('select');
+      arr.forEach(o => {
+        const op = document.createElement('option');
+        op.value = o; op.textContent = o;
+        sl.appendChild(op);
+      });
+      for (let i = 0; i < sl.options.length; i++)
+        if (sl.options[i].value === S[key]){ sl.selectedIndex = i; break; }
+      el.appendChild(sl);
+      sl.addEventListener('change', () => send(key, sl.value));
+      el.addEventListener('pointerdown', e => {
+        if (e.target === sl) return;
+        e.preventDefault();
+        sl.focus();
+      });
+    } else {
+      el.textContent = arr.includes(S[key]) ? S[key] : arr[0];
+    }
+  }
+  if (w.type == 'clk'){
+    el.classList.add('clk');
+    el.textContent = timeStr();
+  }
+  if (!(key in S) && w.type != 'clk' && w.type != 'label'){ S[key] = 0; }
+  applyFontEl(w, el);
+  return el;
+}
+function renderPage(){
+  const wr = document.getElementById('wrap');
+  wr.innerHTML = '';
+  (P[cur].widgets || []).forEach(w => wr.appendChild(widgetEl(w)));
+  for (const k in S) applyKey(k);
+  applyVisibility();
+  fit();
+}
+function renderTabs(){
+  const tb = document.getElementById('tabs');
+  tb.innerHTML = '';
+  P.forEach((p, i) => {
+    const t = document.createElement('div');
+    t.className = 'tab' + (i == cur ? ' on' : '');
+    t.textContent = p.name;
+    t.onclick = () => { cur = i; renderPage(); renderTabs(); };
+    tb.appendChild(t);
+  });
+}
+function poll(){
+  fetch('/state').then(r => r.json()).then(d => {
+    let ch = false;
+    for (const k in d) if (S[k] !== d[k]){ S[k] = d[k]; ch = true; }
+    if (ch){
+      for (const k in S) applyKey(k);
+      applyVisibility();
+    }
+  }).catch(() => {});
+}
+setInterval(poll, 400);
+renderTabs(); renderPage(); fit();
+<\/script>
+</body></html>`);
+  L.push(')pagehtml";');
+  L.push('');
+  L.push('void handleRoot(){');
+  L.push('  String s = HTML;');
+  L.push('  String p = PROJ;');
+  L.push('  s.replace("__PROJECT__", p);');
+  L.push('  server.send(200, "text/html", s);');
+  L.push('}');
+  L.push('');
+  L.push('void handleSet(){');
+  L.push('  if (!server.hasArg("i") || !server.hasArg("v")){ server.send(400, "text/plain", "bad"); return; }');
+  L.push('  stateMap[server.arg("i")] = server.arg("v");');
+  L.push('  /* данные виджета в монитор порта */');
+  L.push('  Serial.print("[");');
+  L.push('  Serial.print(server.arg("i"));');
+  L.push('  Serial.print("] = ");');
+  L.push('  Serial.println(server.arg("v"));');
+  if (B.outs.length) L.push('  applyOutputs();  // обновить GPIO-выходы');
+  L.push('  server.send(200, "text/plain", "ok");');
+  L.push('}');
+  L.push('');
+  L.push('void handleState(){');
+  L.push('  String s = "{";');
+  L.push('  bool first = true;');
+  L.push('  for (auto &kv : stateMap){');
+  L.push('    if (!first) s += ",";');
+  L.push('    first = false;');
+  L.push('    s += "\\"" + kv.first + "\\":\\"" + kv.second + "\\"";');
+  L.push('  }');
+  L.push('  s += "}";');
+  L.push('  server.send(200, "application/json", s);');
+  L.push('}');
+  L.push('');
+  L.push('void setup(){');
+  L.push('  Serial.begin(115200);');
+  B.outs.forEach(o => L.push('  pinMode('+o.pin+', OUTPUT);   // выход: '+o.key));
+  B.ins.filter(i => i.mode === 3).forEach(i => L.push('  pinMode('+i.pin+', INPUT_PULLUP);  // вход: '+i.key));
+  L.push('  WiFi.mode(WIFI_STA);');
+  L.push('  if (strlen(WIFI_SSID)){');
+  L.push('    WiFi.begin(WIFI_SSID, WIFI_PASS);');
+  L.push('    Serial.print("Подключение к Wi-Fi");');
+  L.push('    for (int i = 0; i < 30 && WiFi.status() != WL_CONNECTED; i++){');
+  L.push('      delay(500); Serial.print(".");');
+  L.push('    }');
+  L.push('    Serial.println();');
+  L.push('  }');
+  L.push('  if (WiFi.status() == WL_CONNECTED){');
+  L.push('    Serial.print("Панель управления: http://"); Serial.println(WiFi.localIP());');
+  L.push('  } else {');
+  L.push('    WiFi.mode(WIFI_AP);');
+  L.push('    WiFi.softAP(AP_SSID, AP_PASS);');
+  L.push('    Serial.print("Сеть недоступна — открыта точка доступа "); Serial.println(AP_SSID);');
+  L.push('    Serial.print("Панель управления: http://"); Serial.println(WiFi.softAPIP());');
+  L.push('  }');
+  L.push('  if (MDNS.begin("editor")) MDNS.addService("http", "tcp", 80);');
+  L.push('  /* адрес также доступен как http://editor.local */');
+  L.push('  server.on("/", handleRoot);');
+  L.push('  server.on("/set", handleSet);');
+  L.push('  server.on("/state", handleState);');
+  L.push('  server.begin();');
+  if (B.outs.length) L.push('  applyOutputs();  // выставить пины по стартовым значениям');
+  L.push('}');
+  L.push('');
+  L.push('void loop(){');
+  L.push('  server.handleClient();');
+  if (B.ins.length) L.push('  readInputs();  // опрос GPIO-входов');
+  L.push('}');
+  return L.join('\n');
+}
+
+$('sketchBtn').onclick = () => {
+  $('modalTitle').textContent = 'Скетч ESP32';
+  $('codeArea').value = genESP32();
+  $('modal').style.display = 'flex';
+};
+$('closeModal').onclick = () => { $('modal').style.display = 'none'; };
+$('copyCode').onclick = () => { $('codeArea').select(); document.execCommand('copy'); };
+
+loadSaved();
+bindProps();
+render();
+</script>
+</body>
+</html>
