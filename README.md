@@ -1,1 +1,3 @@
-Creating pages on ESP32
+Creating pages on ESP32.
+You can control devices or receive data from sensors via your browser or phone using the widgets selected on the left. In the Arduino IDE, select "ESP32 Dev Module" (for an ESP32 DEVKITV1 board or similar).
+Once you have placed the widgets on the page and configured their properties (on the right), click the "ESP32 Sketch" button in the top-right corner. A window containing the sketch will appear; click "Copy" and paste the code into the Arduino IDE. If you enter your WiFi network name and password into the sketch, the interface will be accessible via your browser (e.g., at 192.168.0.123); if you do not provide your network credentials, it will be available on your phone at 192.168.4.1(the PageEditor password is 12345678). After uploading the sketch, these addresses will be displayed in the Arduino Serial Monitor.
