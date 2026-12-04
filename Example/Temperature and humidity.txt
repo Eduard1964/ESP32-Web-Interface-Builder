@@ -1,0 +1,12 @@
+Temperature and humidity
+ESP32 DEVKIT V1 board (ESP32 Dev Module).
+AM2302 sensor – connect to pin 4.
+On your phone:
+PageEditor – name of the backup access point
+12345678 – password (minimum 8 characters)
+Control panel: http://192.168.4.1
+
+For computer:
+Your network name — access point mode
+Your Password — network password
+Control panel: http://192.168.0.123
